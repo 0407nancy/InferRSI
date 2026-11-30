@@ -52,7 +52,7 @@ off 同时关闭原生知识及外层历史注入：移除历史源和混合参�
 
 保存 task.txt、有效配置/来源、预算、历史摘要和证据路径，恢复不依赖当前聊天。后台复用 supervisor，核实真实 PID/状态；查看 supervisor.log、remote-status.json、原生 campaign。同步失败仅重试发布，不重复实验。运行期间不修改冻结代码；用户要求独立验收时外层只读观察，等待结束后再修开发实现。
 
-飞书操作读取本机 lark-doc skill。每个 run 新建并列 h2，标题含 Asia/Shanghai 时间、run ID 和 Knowledge 条件。固定四列：**优化项 | 尝试原因 | 实测结果 | 结论**。原因复用 Planner rationale，一句说明瓶颈依据和预期作用；实测写用例/任务、基线→候选、收益、数值结果；未测量写具体原因。保留负收益和未完成项。证据用含 run ID 的 results.json、补丁、评测绝对路径。
+飞书操作读取本机 lark-doc skill。每个 run 新建并列 h2，标题含 Asia/Shanghai 时间、run ID 和 Knowledge 条件。每个优化项一行，依次填写优化项、尝试原因、局部耗时（原路径 → 候选，ms）、局部精度（最大绝对误差 / MAE）、short E2E（关闭 → 开启，秒）、生成质量和结论。原因复用 Planner rationale，一句说明瓶颈依据和预期作用；实测写用例/任务、基线→候选、收益、数值结果；未测量写具体原因。保留负收益和未完成项。证据用含 run ID 的 results.json、补丁、评测绝对路径。
 
 复用 reporter，不另写记录 skill。重复同步只更新本 run，手工补充的原因保存在 report-notes.json，后续收集/同步不得覆盖。实验记录放已授权飞书，不另建 Markdown 实验报告。无同步回执不声称已记录。
 
