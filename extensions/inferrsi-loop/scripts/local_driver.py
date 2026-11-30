@@ -5,6 +5,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -13,7 +14,38 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from inferrsi_loop import model_selection, adapter, local_tests, planner, knowledge
 from inferrsi_loop.recovery import archive_incomplete
-from inferrsi_loop.common import LoopError, lock, manifest, read, safe_child, write
+from inferrsi_loop.common import Busy, LoopError, lock, manifest, read, safe_child, write
+
+
+def missing_receipt_error(action, proc):
+    # Retain a diagnostic without logging command arguments, payloads or credentials.
+    detail = re.findall(rb'^([\w.]+(?:Error|Exception|Expired)):', proc.stderr, re.MULTILINE)
+    cause = detail[-1].decode('ascii') if detail else 'no exception type reported'
+    if cause.endswith('TimeoutExpired') and b"xpu-smi" in proc.stderr.splitlines()[-1]:
+        cause += ' (xpu-smi)'
+    return LoopError(f"SSH {action} returned no valid JSON receipt (exit {proc.returncode}, {cause})")
+
+
+def reconcile_advance(remote, pending, run):
+    """Collect the committed objective checkpoint after losing an SSH receipt."""
+    if pending['run'] != run:
+        raise LoopError("Pending advance belongs to another run")
+    while time.time() < pending['deadline']:
+        try:
+            receipt = remote('status')
+        except Busy:
+            time.sleep(min(30, max(0, pending['deadline'] - time.time())))
+            continue
+        state, summary = receipt['state'], receipt['summary']
+        obj = state['objective']
+        if (summary['run_id'] != Path(run).name or summary['objective'] != obj
+                or summary['status'] != state['status'] or summary.get('reason') != state.get('reason')):
+            raise LoopError("Inconsistent retained objective checkpoint")
+        if (obj['batch'], obj['phase'], state['status']) == (
+                pending['batch'], pending['phase'], pending['status']):
+            raise LoopError("Lost advance has no committed transition; inspect before replay")
+        return summary
+    raise LoopError("Deadline reached waiting for the outstanding advance")
 
 
 def main():
@@ -66,8 +98,11 @@ raise SystemExit(status)
                 if attempt + 1 < attempts:
                     time.sleep(1)
                     continue
-                raise LoopError("SSH step did not return a JSON receipt (exit " + str(proc.returncode) + ")") from exc
+                raise missing_receipt_error(action, proc) from exc
             if proc.returncode:
+                if (action == 'status' and proc.returncode == 2 and result.get('status') == 'error'
+                        and result.get('reason') == 'Another process holds this task/resource lock'):
+                    raise Busy(result['reason'])
                 raise LoopError(result.get("reason", "SSH step failed"))
             return result
     with lock(a.root / ".driver.lock"):
@@ -80,13 +115,24 @@ raise SystemExit(status)
         selected = model_selection.retain(a.root, {'model':a.model,'effort':a.effort}, setup.get('model',{}), session)
         a.model, a.effort = selected['model'], selected['effort']
         settings.update(name=a.model,effort=a.effort)
+        pending = a.root / 'adapter' / 'pending-advance.json'
         if not setup['initialized']:
+            if pending.exists():
+                raise LoopError("Pending advance requires the original initialized run")
             snapshots = knowledge.fetch_documents(setup['knowledge_sources'], a.lark)
             write(a.root / 'knowledge-documents.json', snapshots)
             remote('initialize', documents=snapshots, model_selection={'name':a.model,'effort':a.effort})
+        # A supervised recovery can identify a still-running advance and its deadline.
+        # Consume its saved receipt before sending another mutating request.
         while True:
-            result = remote("advance")
+            collecting = pending.is_file()
+            if collecting:
+                result = reconcile_advance(remote, read(pending), a.remote_run)
+            else:
+                result = remote("advance")
             write(a.root / "remote-status.json", result)
+            if collecting:
+                pending.unlink()
             print(json.dumps({key: result.get(key) for key in ("status", "completed_rounds", "candidate_count", "effective_experiments", "protocol_repairs", "evidence_rounds", "last_stage", "last_verdict", "reason")}), flush=True)
             if result["status"] == "waiting_resources" and a.wait_for_devices:
                 time.sleep(30)

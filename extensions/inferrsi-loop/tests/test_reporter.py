@@ -16,13 +16,30 @@ class ReporterTests(unittest.TestCase):
         payload['report']['other_candidates'][0]['rationale']='减少中间拷贝可能降低内存访问开销。'
         text=reporter.render(payload);root=ET.fromstring('<fragment>'+text+'</fragment>')
         self.assertEqual(len(root.findall('h2')),1)
-        self.assertEqual([n.find('p').text for n in root.findall('.//thead/tr/th')], ['优化项','尝试原因','实测结果','结论'])
+        self.assertEqual([n.find('p').text for n in root.findall('.//thead/tr/th')], ['优化项', '尝试原因', '局部耗时：原路径 → 候选（ms）', '局部精度（最大绝对误差 / MAE）', 'short E2E：关闭 → 开启（秒）', '生成质量', '结论'])
         self.assertEqual(len(root.findall('.//tbody/tr')),2)
         self.assertIn('未测量',text);self.assertIn('10.00%',text)
         self.assertIn('Reduce copies &lt; safely',text)
         self.assertIn('/runs/example-01/results.json',text)
         self.assertIn('不代表真实请求',text)
         self.assertIn('减少中间拷贝可能降低内存访问开销。',text)
+    def test_local_precision_and_short_latency_are_separate(self):
+        payload = self.payload()
+        item = payload['report']['other_candidates'][0]
+        item['decisions']['screen']['cases'] = [
+            {'id': 'boundary', 'numerical': {'candidate': {
+                'max_abs': 0.125, 'mae': 2e-7, 'numerical_status': 'fail'}}}]
+        item['decisions']['short_t2va'] = {'assessment': {
+            'metrics': {'baseline': 107200, 'candidate': 106800, 'unit': 'ms'}}}
+        xml = ET.fromstring('<fragment>' + reporter.render(payload) + '</fragment>')
+        rows = xml.findall('.//tbody/tr')
+        self.assertEqual(len(rows), 2)
+        cells = [''.join(cell.itertext()) for cell in rows[0]]
+        self.assertEqual(len(cells), 7)
+        self.assertIn('0.125 / 2e-07', cells[3])
+        self.assertIn('107.2 → 106.8', cells[4])
+        self.assertEqual(cells[5], '无生成评分记录')
+
     def test_legacy_migration_idempotence_and_bounded_update(self):
         with tempfile.TemporaryDirectory() as tmp:
             run=Path(tmp);payload=self.payload();write(run/'sync-outbox.json',payload)

@@ -204,11 +204,10 @@ Codex 根据 prompt 准备新任务配置，再调用已有 `supervise_h3.py →
 
 本机运行目录可看 `supervisor.log`、`supervisor-status.json`、`remote-status.json`；远端看 `summary.json`、`candidate-optimizations.json`、`campaigns/`。实验结束统一收集并同步，实时进度来自日志/状态文件，飞书不是实时控制台。同步失败只补传，不重复跑实验。
 
-每个 run 在飞书新建同级 h2，包含 Asia/Shanghai 时间、run ID、Knowledge on/off。固定四列：
+每个 run 在飞书新建同级 h2，包含 Asia/Shanghai 时间、run ID、Knowledge on/off。每个优化项一行，使用以下七列。
 
-| 优化项 | 尝试原因 | 实测结果 | 结论 |
-|---|---|---|---|
-| 改动及局部用例/任务 | 一句瓶颈依据与预期作用 | 基线→候选、收益、数值结果 | 候选/无收益/数值失败/未测量及原因 |
+| 优化项 | 尝试原因 | 局部耗时：原路径 → 候选（ms） | 局部精度（最大绝对误差 / MAE） | short E2E：关闭 → 开启（秒） | 生成质量 | 结论 |
+|---|---|---|---|---|---|---|
 
 证据使用含 run ID 的 `results.json`、补丁和原生评测绝对路径。重复同步只更新本 run；人工补充的原因保存在 `report-notes.json`，不会被后续生成覆盖。完整过程保留 JSON/日志，不另建 Markdown 实验报告。
 
@@ -219,6 +218,7 @@ Codex 根据 prompt 准备新任务配置，再调用已有 `supervise_h3.py →
 后台启动前保存 `parent-session.json`；初始化时生成 `model-selection.json`，记录最终 model/effort 及来源，并传到93冻结配置。Planner、测试生成和 supervisor 恢复均使用同一选择。运行中更换外层模型不会改变已启动实验；改变模型请新建运行。旧运行继续用旧版本代码和冻结配置。
 
 读取限于本机 Codex 状态库中当前 thread 的 rollout 路径及模型/强度元数据，不读取认证文件，不修改 provider/base_url。该元数据接口可能随 Codex 版本改变；找不到当前会话或缺少字段会明确报错，不静默回退。在普通终端直接运行脚本、没有当前 Codex 会话时，需显式提供 `--model`、`--effort`，或填写可选配置。无需改配置中的认证信息。
+
 
 ## Public distribution and validation
 
